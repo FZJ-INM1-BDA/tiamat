@@ -126,6 +126,46 @@ class Pipeline:
             metadata=metadata[-1],
         )
 
+    def __add__(self, other):
+        return self.concat(other)
+
+    def concat(self, other):
+        """
+        Concatenates this pipeline with another, returning a new combined pipeline.
+
+        The resulting pipeline applies this pipeline's transformers first, followed
+        by ``other``'s transformers. It is also accessible via the ``+`` operator
+        (``self + other``).
+
+        Args:
+            other (Pipeline): The pipeline to append after this one.
+
+        Returns:
+            Pipeline: A new pipeline whose ``transformers`` are this pipeline's
+                transformers followed by ``other``'s. The ``reader_factory`` is
+                resolved by preferring a non-default factory, with ``other``'s
+                taking precedence when both define one. ``auto_register_default_readers``
+                is the logical OR of both pipelines, and ``metadata_overrides`` is the
+                merge of both with ``other``'s values taking precedence on key conflicts.
+
+        Raises:
+            NotImplementedError: If ``other`` is not a ``Pipeline`` instance.
+        """
+        if not isinstance(other, Pipeline):
+            raise NotImplementedError(f"cannot add pipeline to {other.__class__}")
+        reader_factory = get_reader
+        if self.reader_factory is not get_reader:
+            reader_factory = self.reader_factory
+        if other.reader_factory is not get_reader:
+            reader_factory = other.reader_factory
+
+        return Pipeline(
+            transformers=[*self.transformers, *other.transformers],
+            auto_register_default_readers=(self.auto_register_default_readers or other.auto_register_default_readers),
+            reader_factory=reader_factory,
+            metadata_overrides={**self.metadata_overrides, **other.metadata_overrides},
+        )
+
     def read_metadata(self, file_name: str, **reader_kwargs: Any) -> ImageMetadata:
         """
         Reads and transforms image metadata.

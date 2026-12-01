@@ -113,7 +113,31 @@ See the [`examples/`](./examples) directory for usage demonstrations and pipelin
 
 ### Releases
 
-Releases to [pypi](https://pypi.org/project/tiamat-python/) are automatically performed on semantic versioning tags on the master branch.
+Releases to [pypi](https://pypi.org/project/tiamat-python/) are automatically performed on semantic versioning tags (`vX.Y.Z`) on the master branch.
+The package version is derived from the tag (`setuptools-git-versioning`), so there is no version string to bump in the code.
+
+Releases are made with `release.sh` in two steps:
+
+```bash
+# 1. Prepare: branch release/vX.Y.Z off origin/develop, run tests + pre-commit,
+#    bump codemeta.json, push and open a merge request into master.
+./release.sh start [patch|minor|major]   # default: patch
+
+# 2. Review and merge the MR into master in GitLab (fix things on the release branch if needed).
+
+# 3. Publish: tag origin/master with the version from codemeta.json, push the tag
+#    (triggers the publish:pypi CI job) and merge master back into develop.
+#    Asks before each push unless -y is given.
+./release.sh finish [-y]
+```
+
+Notes:
+
+- The next version is computed from the highest existing `vX.Y.Z` tag.
+- Tags always go on master. The `publish:pypi` job refuses to publish tags that are not on master.
+- `start` refuses to run if `develop` does not contain the last release tag. Run `./release.sh finish` first to merge master back into develop.
+- `finish` can be re-run safely: if the tag already exists on master, it only does the back-merge.
+- Requires `git`, `jq`, `pytest` and `pre-commit`. The test and lint commands and the remote can be overridden with `TEST_CMD`, `PRECOMMIT_CMD` and `REMOTE`.
 
 ---
 
