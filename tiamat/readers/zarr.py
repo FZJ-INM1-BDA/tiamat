@@ -22,7 +22,7 @@ except Exception:  # pragma: no cover
 
 from tiamat.cache import instance_cache
 from tiamat.io import ImageAccessor
-from tiamat.metadata import ImageMetadata
+from tiamat.metadata import ImageMetadata, dimensions
 from tiamat.readers.protocol import ImageReader
 
 # retrieved from https://ngff.openmicroscopy.org/specifications/0.5/index.html#axes-metadata
@@ -212,7 +212,7 @@ class OmeZarrReader(ImageReader):
             image=arr,
             metadata=self.read_metadata(),
             accessor=accessor,
-            image_scale=tuple(level_factors),
+            image_scale=self._to_spatial_meta(level_factors),
         )
 
     @instance_cache
@@ -346,9 +346,22 @@ class OmeZarrReader(ImageReader):
             raise TypeError(f"Cannot determine value range for dtype {dtype}")
         return info.min, info.max
 
+    def _to_spatial_meta(self, values: list[float]) -> tuple[float, ...]:
+        """
+        Project a per-axis vector onto the spatial ``(x, y, z)`` order.
+
+        ``values`` is in this reader's ``axes_names`` order (e.g. ``c, x, y, z``).
+        The rest of tiamat treats ``scale`` and ``spacing`` as spatial-only vectors
+        in ``META_DIMENSIONS`` order (see ``tiamat.metadata.dimensions``), so non-spatial
+        axes (channel, time) are dropped and the remaining ones reordered by name.
+        """
+        by_axis = dict(zip(self.axes_names, values))
+        meta_axes = (dimensions.X, dimensions.Y, dimensions.Z)
+        return tuple(by_axis[axis] for axis in meta_axes if axis in by_axis)
+
     @cached_property
     def pixel_spacing(self) -> tuple[float, ...]:
-        return tuple(self._dataset_physical_scales(0))
+        return self._to_spatial_meta(self._dataset_physical_scales(0))
 
     def _scale_transform_for_dataset(self, level: int) -> list[float]:
         transforms = self._datasets[level].get("coordinateTransformations", [])
@@ -398,7 +411,7 @@ class OmeZarrReader(ImageReader):
     def scales(self) -> list[tuple[float, ...]]:
         factors = []
         for lvl in range(len(self._datasets)):
-            factors.append(tuple(self._level_factors(lvl)[::-1]))
+            factors.append(self._to_spatial_meta(self._level_factors(lvl)))
         return factors
 
     @instance_cache
