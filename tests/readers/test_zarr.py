@@ -403,3 +403,68 @@ def test_reader_uses_multiscales_as_scale_source_of_truth(monkeypatch):
     assert metadata.spacing == (1.0, 1.0)
     assert metadata.scales == [(1.0, 1.0), (0.5, 0.25)]
     assert reader._level_factors(1) == [0.25, 0.5]
+
+
+def test_reader_drops_channel_axis_and_uses_meta_order(monkeypatch):
+    # OME-Zarr with an explicit channel axis and anisotropic x/y/z, mirroring the
+    # multichannel image that crashed tiamat-ng's info endpoint. scales/spacing must
+    # be spatial-only in META (x, y, z) order, with the channel axis dropped.
+    payload = {
+        "attributes": {
+            "ome": {
+                "version": "0.5",
+                "multiscales": [
+                    {
+                        "axes": [
+                            {"name": "c", "type": "channel"},
+                            {"name": "x", "type": "space", "unit": "nanometer"},
+                            {"name": "y", "type": "space", "unit": "nanometer"},
+                            {"name": "z", "type": "space", "unit": "nanometer"},
+                        ],
+                        "datasets": [
+                            {
+                                "path": "0",
+                                "coordinateTransformations": [
+                                    {"type": "scale", "scale": [1.0, 1300.0, 1400.0, 50000.0]},
+                                ],
+                            },
+                            {
+                                "path": "1",
+                                "coordinateTransformations": [
+                                    {"type": "scale", "scale": [1.0, 2600.0, 5600.0, 50000.0]},
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            }
+        }
+    }
+    fake_ts = _FakeTensorStoreModule(
+        payload=payload,
+        arrays={
+            "0": np.zeros((3, 8, 8, 2), dtype=np.uint8),
+            "1": np.zeros((3, 4, 2, 2), dtype=np.uint8),
+        },
+    )
+
+    monkeypatch.setattr(zarr_reader, "ts", fake_ts)
+    monkeypatch.setattr(zarr_reader, "_TENSORSTORE_AVAILABLE", True)
+    monkeypatch.setattr(zarr_reader.os.path, "exists", lambda _: True)
+    monkeypatch.setattr(zarr_reader.os.path, "isdir", lambda _: True)
+
+    reader = OmeZarrReader("/tmp/sample.ome.zarr")
+    metadata = reader.read_metadata()
+
+    # shape and dimensions keep every axis (channel included)
+    assert metadata.shape == (3, 8, 8, 2)
+    assert metadata.dimensions == ["c", "x", "y", "z"]
+
+    # spacing is spatial-only, in (x, y, z) order (nanometer -> nanometer == *1e-3 micron)
+    assert metadata.spacing == pytest.approx((1.3, 1.4, 50.0))
+
+    # scales are spatial-only, (x, y, z) order, one per pyramid level
+    assert metadata.scales == [(1.0, 1.0, 1.0), (0.5, 0.25, 1.0)]
+
+    # the tile path projects level factors the same way (3 spatial components, no channel)
+    assert reader._to_spatial_meta(reader._level_factors(1)) == (0.5, 0.25, 1.0)
