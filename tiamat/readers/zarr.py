@@ -222,8 +222,12 @@ class OmeZarrReader(ImageReader):
         dims = [_axis_to_dim(ax, md) for ax in self.axes_names]
         vmin, vmax = self.value_range
 
+        # OME-NGFF label images carry "image-label" metadata: serve them as segmentation
+        # (nearest-neighbour resampling, segmentation layer in Neuroglancer).
+        image_type = md.IMAGE_TYPE_SEGMENTATION if "image-label" in self._ome_meta else md.IMAGE_TYPE_IMAGE
+
         return md.ImageMetadata(
-            image_type=md.IMAGE_TYPE_IMAGE,
+            image_type=image_type,
             shape=self.shape,
             dtype=self.dtype,
             file_path=self.fname,
