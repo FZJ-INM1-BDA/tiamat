@@ -1,5 +1,6 @@
 """
-Reader for OME-Zarr (Zarr v3 / OME-NGFF >=0.5).
+Reader for OME-Zarr (Zarr v3 / OME-NGFF >=0.5): directories (.zarr) and zip files (.zarr.zip,
+and .ozx, the single-file OME-Zarr extension).
 """
 
 from __future__ import annotations
@@ -128,7 +129,7 @@ class OmeZarrReader(ImageReader):
             return False
 
         lower = str(fname).lower()
-        is_zip = lower.endswith(".zarr.zip") or lower.endswith(".ome.zarr.zip")
+        is_zip = lower.endswith((".zarr.zip", ".ozx"))
         is_dir_like = lower.endswith(".zarr") or lower.endswith(".ome.zarr")
 
         if not (is_zip or is_dir_like):
@@ -241,7 +242,7 @@ class OmeZarrReader(ImageReader):
     @cached_property
     def _kvstore_spec(self) -> dict[str, Any]:
         lower = self.fname.lower()
-        if lower.endswith(".zip"):
+        if lower.endswith((".zip", ".ozx")):
             return {
                 "driver": "zip",
                 "base": {

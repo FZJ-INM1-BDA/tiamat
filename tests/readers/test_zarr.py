@@ -285,6 +285,97 @@ def test_check_file_accepts_ome_zarr_zip(tmp_path, monkeypatch):
     assert OmeZarrReader.check_file(str(archive)) == 10
 
 
+def test_check_file_accepts_ozx(tmp_path, monkeypatch):
+    monkeypatch.setattr(zarr_reader, "_TENSORSTORE_AVAILABLE", True)
+    source = tmp_path / "source.ome.zarr"
+    _write_ome_zarr_json(source)
+    archive = tmp_path / "sample.ozx"
+
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.write(source / "zarr.json", arcname="zarr.json")
+
+    assert OmeZarrReader.check_file(str(archive)) == 10
+
+
+def test_check_file_rejects_other_zip(tmp_path, monkeypatch):
+    monkeypatch.setattr(zarr_reader, "_TENSORSTORE_AVAILABLE", True)
+    source = tmp_path / "source.ome.zarr"
+    _write_ome_zarr_json(source)
+    archive = tmp_path / "sample.zip"
+
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.write(source / "zarr.json", arcname="zarr.json")
+
+    assert not OmeZarrReader.check_file(str(archive))
+
+
+@pytest.mark.parametrize("suffix", [".ozx", ".ome.zarr.zip"])
+def test_reader_reads_zipped_ome_zarr_label_image(tmp_path, suffix):
+    """A real (tensorstore-written) zipped OME-Zarr label image with two levels, read end to end."""
+    ts = pytest.importorskip("tensorstore")
+    from tiamat import metadata as md
+    from tiamat.io import ImageAccessor
+    from tiamat.readers import get_reader
+
+    root = tmp_path / "labels.ome.zarr"
+    level0 = np.arange(64 * 96, dtype=np.uint8).reshape(64, 96) % 5
+    levels = [level0, level0[::2, ::2]]
+    for i, data in enumerate(levels):
+        store = ts.open(
+            {
+                "driver": "zarr3",
+                "kvstore": {"driver": "file", "path": str(root / str(i))},
+                "metadata": {
+                    "shape": list(data.shape),
+                    "data_type": "uint8",
+                    "chunk_grid": {"name": "regular", "configuration": {"chunk_shape": [32, 32]}},
+                },
+            },
+            create=True,
+        ).result()
+        store.write(data).result()
+    attrs = {
+        "ome": {
+            "version": "0.5",
+            "multiscales": [
+                {
+                    "name": "labels",
+                    "axes": [
+                        {"name": "y", "type": "space", "unit": "micrometer"},
+                        {"name": "x", "type": "space", "unit": "micrometer"},
+                    ],
+                    "datasets": [
+                        {"path": str(i), "coordinateTransformations": [{"type": "scale", "scale": [8.0 * 2**i] * 2}]}
+                        for i in range(len(levels))
+                    ],
+                }
+            ],
+            "image-label": {"version": "0.5"},
+        }
+    }
+    (root / "zarr.json").write_text(json.dumps({"zarr_format": 3, "node_type": "group", "attributes": attrs}))
+
+    archive = tmp_path / f"labels{suffix}"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as zf:
+        # root zarr.json first, as single-file OME-Zarr asks for
+        zf.write(root / "zarr.json", arcname="zarr.json")
+        for path in sorted(p for p in root.rglob("*") if p.is_file() and p != root / "zarr.json"):
+            zf.write(path, arcname=path.relative_to(root).as_posix())
+
+    reader = get_reader(str(archive))
+    assert isinstance(reader, OmeZarrReader)
+
+    metadata = reader.read_metadata()
+    assert metadata.image_type == md.IMAGE_TYPE_SEGMENTATION
+    assert tuple(metadata.shape) == (64, 96)
+    assert tuple(metadata.spacing) == (8.0, 8.0)
+
+    full = np.asarray(reader.read_image(ImageAccessor()))
+    np.testing.assert_array_equal(full, level0)
+    crop = np.asarray(reader.read_image(ImageAccessor(x=(10, 42), y=(5, 21))))
+    np.testing.assert_array_equal(crop, level0[5:21, 10:42])
+
+
 def test_reader_uses_tensorstore_for_metadata_and_slice_access(monkeypatch):
     payload = {
         "attributes": {
