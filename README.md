@@ -30,14 +30,15 @@ Supported outputs include NumPy arrays, Napari, Neuroglancer, OpenSeadragon, and
 ## 🚀 Quick Start
 
 ```python
-from tiamat import Pipeline
+from tiamat.pipeline import Pipeline
 from tiamat.io import ImageAccessor
-from tiamat.transformers import FractionalTransformer, LUTTransformer
+from tiamat.transformers.access import FractionTransformer
+from tiamat.transformers.color import LUTTransformer
 
 # Create a pipeline with fractional coordinate access and a rainbow colormap
 pipeline = Pipeline(
-    access_transformers=[FractionalTransformer()],
-    image_transformers=[LUTTransformer(colormap="rainbow")]
+    access_transformers=[FractionTransformer()],
+    image_transformers=[LUTTransformer(color_map="rainbow")]
 )
 
 # Request the central 50% of the image

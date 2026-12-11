@@ -29,8 +29,6 @@ Profiling and performance guidance
 -----------------------------------
 
 tiamat prioritizes flexibility over raw throughput.
-Benchmarks indicate that dynamic pipelines incur <15% latency overhead compared to precomputed formats like
-Neuroglancer-precomputed or Zarr-pyramids, while saving up to 80% storage by avoiding duplication.
 
 .. tip::
 
